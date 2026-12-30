@@ -34,7 +34,7 @@ jobs:
             echo 'changed=true' >> "$GITHUB_OUTPUT"
           fi
       - if: steps.save.outputs.changed == 'true' || github.event_name != 'schedule'
-        run: mkdir public && cp index.html steam.json public/
+        run: mkdir public && cp index.html steam.json watched.json public/
       - if: steps.save.outputs.changed == 'true' || github.event_name != 'schedule'
         uses: actions/upload-pages-artifact@v3
         with:

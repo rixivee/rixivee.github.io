@@ -442,7 +442,12 @@ nav{gap:10px}
 @media(prefers-reduced-motion:reduce){.marked:before{transition:none!important}}
 @media(max-width:500px){#lookup::placeholder{font-size:11px}.find{padding-inline:10px}.find label{gap:4px}}
 
-::highlight(lens-mask){color:transparent;text-shadow:none}#letterLens{position:fixed;inset:0;overflow:hidden;z-index:99;pointer-events:none;user-select:none;line-height:normal}#letterLens span{position:absolute;white-space:pre;transition:transform 85ms ease-out,color 80ms,text-shadow 80ms}</style></head><body>
+x-run,x-word,x-cell,x-ink{pointer-events:none}
+x-word{white-space:nowrap}
+x-cell,x-ink{display:inline-block;vertical-align:baseline}
+x-ink{transform-origin:center;transition:transform 115ms cubic-bezier(.2,.75,.3,1),color 100ms}
+@media(prefers-reduced-motion:reduce){x-ink{transition:none}}
+</style></head><body>
 <header><nav><a class="brand" href="#home">~/phantasm</a><a href="#dota">Dota 2</a><a href="#media">медиа</a><button id="menu" aria-controls="jump" aria-expanded="false">меню +</button><div id="jump" hidden><label class="fontChoice">Шрифт<select id="fontChoice"><option value="plex">IBM Plex Mono</option><option value="martian">Martian Mono</option><option value="pixel">Пиксельный</option></select></label><a href="#about">обо мне</a><a href="#vibe">вайбкод</a><a href="#pets">питомцы</a><a href="#games">игры</a><a href="#links">ссылки</a><a href="#shell">терминал</a></div></nav><div id="tools" hidden><span id="status" role="status"></span><button id="edit">Править</button><button id="cancel" hidden>Отмена</button><button id="download">Скачать HTML</button></div></header>
 <main><section id="home"><div class="pane"><h2>~/home</h2><div class="body" id="who"><p class="cmd">whoami</p><div data-field="name"><h1 style="--n:8">phantasm</h1></div>
  <p class="cmd">fastfetch</p><div class="fetch"><pre aria-label="CachyOS">      ...........
@@ -1078,76 +1083,59 @@ addEventListener('scroll',progress,{passive:true});progress();if(location.protoc
  window.addEventListener('resize',queue);
  document.fonts.addEventListener('loadingdone',queue);
  document.addEventListener('change',queue);queue();
- const fine=matchMedia('(hover:hover) and (pointer:fine)');
- if('highlights' in CSS && typeof Highlight==='function'){
-  const layer=document.createElement('div');
-  layer.id='letterLens';layer.setAttribute('aria-hidden','true');document.body.append(layer);
-  const mask=new Highlight();CSS.highlights.set('lens-mask',mask);
-  const reduced=matchMedia('(prefers-reduced-motion:reduce)');
-  let point=null,frame=0,owner=null,lastText='',pool=new Map();
-  function clearLens(){
-   point=null;owner=null;mask.clear();pool.clear();layer.replaceChildren();
-  }
-  function position(x,y){
-   if(document.caretPositionFromPoint){
-    const p=document.caretPositionFromPoint(x,y);
-    return p&&[p.offsetNode,p.offset]
-   }
-   const r=document.caretRangeFromPoint?.(x,y);
-   return r&&[r.startContainer,r.startOffset]
-  }
-  function paintLens(){
-   frame=0;if(!point)return;
-   const {x,y}=point,loc=position(x,y);
-   if(!loc||loc[0].nodeType!==3)return clearLens();
-   const [node,offset]=loc,el=node.parentElement;
-   if(!el||!el.closest('header,main')||el.closest('input,textarea,select,pre,[contenteditable]'))return clearLens();
-   const text=node.data,style=getComputedStyle(el);
-   if(owner!==node||lastText!==text){
-    pool.clear();layer.replaceChildren();mask.clear();owner=node;lastText=text;
-    layer.style.fontFamily=style.fontFamily;layer.style.fontSize=style.fontSize;
-    layer.style.fontWeight=style.fontWeight;layer.style.fontStyle=style.fontStyle;
-   }
-   const ranges=[],glyphs=[];
-   for(let i=Math.max(0,offset-4);i<Math.min(offset+4,text.length);i++){
-    const char=text[i];if(/[\s\uD800-\uDFFF]/.test(char))continue;
-    const r=new Range();r.setStart(node,i);r.setEnd(node,i+1);
-    const box=r.getBoundingClientRect();
-    if(!box.width||y<box.top||y>box.bottom)continue;
-    const cx=box.left+box.width/2,dx=(cx-x)/box.width;
-    if(Math.abs(dx)>2.85)continue;
-    glyphs.push({i,char,box,cx,dx});ranges.push(r)
-   }
-   if(!glyphs.some(g=>Math.abs(g.dx)<=.6))return clearLens();
-    let factor=1;
-    for(let parent=el;parent&&parent!==document.body;parent=parent.parentElement){
-     const k=parseFloat(getComputedStyle(parent).scale);if(Number.isFinite(k))factor*=k;
+ // The outer cell stays still while the actual glyph moves inside it.
+ const segmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter('ru',{granularity:'grapheme'}):null;
+ let active=new Set(),raf=0,point;
+ function letters(el){
+  for(const node of [...el.childNodes]){
+   if(node.nodeType!==3||!node.data.trim()||node.length>1000)continue;
+   const run=document.createElement('x-run');
+   for(const token of node.data.split(/(\s+)/)){
+    if(!token.trim()){run.append(token);continue}
+    const word=document.createElement('x-word');
+    const chars=segmenter?Array.from(segmenter.segment(token),v=>v.segment):Array.from(token);
+    for(const char of chars){
+     const cell=document.createElement('x-cell'),ink=document.createElement('x-ink');
+     ink.textContent=char;cell.append(ink);word.append(cell)
     }
-   const active=new Set();
-   for(const {i,char,box,cx,dx} of glyphs){
-    let glyph=pool.get(i);
-    if(!glyph){
-     glyph=document.createElement('span');glyph.textContent=char;layer.append(glyph);pool.set(i,glyph)
-    }
-    active.add(i);
-    const dist=Math.abs(dx),peak=Math.exp(-dist*dist*1.65),side=Math.exp(-((dist-1.38)**2)/.58);
-    const scale=reduced.matches?1:1+.37*peak-.1*side;
-    const shift=reduced.matches?0:Math.sign(dx)*box.width*.18*Math.min(dist*1.7,1)*Math.exp(-((dist-1)**2)/1.45);
-    glyph.style.left=cx+'px';glyph.style.top=(box.top+box.height/2)+'px';
-    glyph.style.color=dist<.8?'#fff':style.color;
-    glyph.style.transform='translate(-50%,-50%) translateX('+shift+'px) scale('+(factor*scale)+')';
-    glyph.style.textShadow=dist<.8?'0 0 7px #ffffff75':'none'
+    run.append(word)
    }
-   for(const [i,g] of pool)if(!active.has(i)){g.remove();pool.delete(i)}
-   mask.clear();for(const r of ranges)mask.add(r)
+   node.replaceWith(run)
   }
-  document.addEventListener('pointermove',e=>{
-   if(!fine.matches||e.pointerType!=='mouse'||e.buttons||document.body.classList.contains('editing'))return clearLens();
-   point={x:e.clientX,y:e.clientY};if(!frame)frame=requestAnimationFrame(paintLens)
-  },{passive:true});
-  for(const event of ['pointerdown','scroll','resize','blur','keydown','pagehide'])window.addEventListener(event,clearLens,true);
-  document.addEventListener('pointerout',e=>{if(!e.relatedTarget)clearLens()});
-  new MutationObserver(()=>{if(owner&&(!owner.isConnected||owner.data!==lastText))clearLens()}).observe(document.querySelector('main'),{childList:true,subtree:true,characterData:true})
+  return el.querySelectorAll(':scope > x-run > x-word > x-cell')
  }
+ function reset(next=new Set()){
+  for(const ink of active)if(!next.has(ink))ink.removeAttribute('style');
+  active=next
+ }
+ function stop(){cancelAnimationFrame(raf);raf=0;reset()}
+ function magnify(){
+  raf=0;
+  const {target,x,y}=point;
+  if(!target.isConnected||!target.closest('main,header')||target.closest('input,textarea,select,pre,canvas,[contenteditable],.editing'))return reset();
+  const near=[];
+  for(const cell of letters(target)){
+   const box=cell.getBoundingClientRect();
+   if(!box.width||y<box.top||y>box.bottom)continue;
+   const offset=(box.left+box.width/2-x)/box.width;
+   if(Math.abs(offset)<3.2)near.push([cell.firstChild,offset,box.width])
+  }
+  if(!near.some(([,dx])=>Math.abs(dx)<1))return reset();
+  reset(new Set(near.map(([ink])=>ink)));
+  for(const [ink,dx,width] of near){
+   const d=Math.abs(dx),peak=Math.exp(-1.85*d*d);
+   const scale=1+(width>26?.38:.66)*peak-.19*Math.exp(-((d-1.18)**2)/.48);
+   const shift=width*Math.sign(dx)*Math.min(1,d*2)*.32*Math.exp(-((d-.95)**2)/1.15);
+   ink.style.transform='translate('+shift+'px,'+(-peak*.12)+'em) scale('+scale+')';
+   ink.style.color=d<.72?'#fff':'inherit'
+  }
+ }
+ document.addEventListener('pointermove',e=>{
+  if(e.pointerType==='touch'||e.buttons)return stop();
+  point={target:e.target,x:e.clientX,y:e.clientY};
+  if(!raf)raf=requestAnimationFrame(magnify)
+ },{passive:true});
+ for(const name of ['pointerdown','pointercancel','scroll','resize','blur','keydown','pagehide'])window.addEventListener(name,stop,true);
+ document.addEventListener('pointerout',e=>{if(!e.relatedTarget)stop()});
 }
 </script></body></html>

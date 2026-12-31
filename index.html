@@ -1112,30 +1112,72 @@ addEventListener('scroll',progress,{passive:true});progress();if(location.protoc
  function magnify(){
   raf=0;
   const {target,x,y}=point;
-  if(!target.isConnected||!target.closest('main,header')||target.closest('input,textarea,select,pre,canvas,[contenteditable],.editing'))return reset();
+  if(!target.isConnected||target.closest('input,textarea,select,pre,canvas,[contenteditable],.editing'))return reset();
+  const candidates=new Set([target]);
+  for(const [dx,dy] of [[0,-16],[0,16],[-22,0],[22,0],[-16,-14],[16,-14],[-16,14],[16,14]]){
+   const el=document.elementFromPoint(x+dx,y+dy);
+   if(el)candidates.add(el)
+  }
+  const cells=[];
+  for(const el of candidates){
+   if(el.closest('main,header')&&!el.closest('input,textarea,select,pre,canvas,[contenteditable],.editing'))cells.push(...letters(el))
+  }
+  let closest=Infinity,cx=x,cy=y;
   const near=[];
-  for(const cell of letters(target)){
-   const box=cell.getBoundingClientRect();
-   if(!box.width||y<box.top||y>box.bottom)continue;
-   const offset=(box.left+box.width/2-x)/box.width;
-   if(Math.abs(offset)<3.2)near.push([cell.firstChild,offset,box.width])
+  for(const cell of cells){
+   const b=cell.getBoundingClientRect();
+   if(!b.width||y<b.top-24||y>b.bottom+24)continue;
+   const mid=b.x+b.width/2,line=b.y+b.height/2;
+   const distance=Math.hypot(Math.max(0,Math.abs(mid-x)-b.width/2),Math.max(0,Math.abs(line-y)-b.height*.28));
+   if(distance<closest){closest=distance;cx=mid;cy=line}
+   if(Math.abs(mid-x)<7*b.width+24)near.push([cell.firstChild,mid,line,b.width,b.height])
   }
-  if(!near.some(([,dx])=>Math.abs(dx)<1))return reset();
-  reset(new Set(near.map(([ink])=>ink)));
-  for(const [ink,dx,width] of near){
-   const d=Math.abs(dx),peak=Math.exp(-1.85*d*d);
-   const scale=1+(width>26?.38:.66)*peak-.19*Math.exp(-((d-1.18)**2)/.48);
-   const shift=width*Math.sign(dx)*Math.min(1,d*2)*.32*Math.exp(-((d-.95)**2)/1.15);
-   ink.style.transform='translate('+shift+'px,'+(-peak*.12)+'em) scale('+scale+')';
-   ink.style.color=d<.72?'#fff':'inherit'
+  if(closest>=24)return reset();
+  const strength=.5+.5*Math.cos(Math.PI*closest/24);
+  const focus=x+(cx-x)*Math.min(1,closest/5);
+  const next=new Set();
+  for(const [ink,mid,line,width,height] of near){
+   const dx=(mid-focus)/width,d=Math.abs(dx);
+   if(d>6.4||Math.abs(line-cy)>height*.55)continue;
+   next.add(ink);
+   const gain=(width>26?.42:.72)*strength;
+   const curve=Math.exp(-d*d/6.5);
+   const scale=1+gain*curve*(1-2*d*d/6.5);
+   const shift=width*dx*gain*curve;
+   ink.style.transform='translate('+shift+'px,'+(-gain*curve*.2)+'em) scale('+scale+')';
+   ink.style.color=scale>1.15?'#fff':'inherit'
   }
+  reset(next)
  }
+ let finger=null;
+ function trackFinger(){
+  if(!finger)return;
+  const {x,y}=finger,target=document.elementFromPoint(x,y);
+  if(!target)return stop();
+  point={target,x,y};
+  if(!raf)raf=requestAnimationFrame(magnify)
+ }
+ function release(){finger=null;stop()}
+ function touch(e){
+  if(e.touches.length!==1)return release();
+  const t=e.touches[0];
+  finger={x:t.clientX,y:t.clientY};
+  trackFinger()
+ }
+ // Native scrolling can cancel pointer events before the finger lifts.
+ const passive={passive:true,capture:true};
+ for(const name of ['touchstart','touchmove'])document.addEventListener(name,touch,passive);
+ for(const name of ['touchend','touchcancel'])document.addEventListener(name,release,passive);
+ window.addEventListener('scroll',()=>finger?trackFinger():stop(),passive);
  document.addEventListener('pointermove',e=>{
-  if(e.pointerType==='touch'||e.buttons)return stop();
+  if(e.pointerType==='touch'||finger)return;
+  if(e.buttons)return stop();
   point={target:e.target,x:e.clientX,y:e.clientY};
   if(!raf)raf=requestAnimationFrame(magnify)
  },{passive:true});
- for(const name of ['pointerdown','pointercancel','scroll','resize','blur','keydown','pagehide'])window.addEventListener(name,stop,true);
- document.addEventListener('pointerout',e=>{if(!e.relatedTarget)stop()});
+ for(const name of ['pointerdown','pointercancel','pointerout'])window.addEventListener(name,e=>{
+  if(e.pointerType!=='touch'&&(name!=='pointerout'||!e.relatedTarget))stop()
+ },true);
+ for(const name of ['resize','blur','keydown','pagehide'])window.addEventListener(name,release,true);
 }
 </script></body></html>

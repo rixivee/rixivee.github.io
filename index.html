@@ -1152,7 +1152,8 @@ addEventListener('scroll',progress,{passive:true});progress();if(location.protoc
  let finger=null;
  function trackFinger(){
   if(!finger)return;
-  const {x,y}=finger,target=document.elementFromPoint(x,y);
+  const x=finger.x,y=Math.max(0,finger.y-32);
+  const target=document.elementFromPoint(x,y);
   if(!target)return stop();
   point={target,x,y};
   if(!raf)raf=requestAnimationFrame(magnify)
